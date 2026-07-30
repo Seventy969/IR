@@ -1,0 +1,80 @@
+# Dobot + YOLOv8 Object Detection (CoppeliaSim ZMQ API)
+# Open Terminal -> pip install ultralytics opencv-python numpy coppeliasim-zmqremoteapi-client
+from coppeliasim_zmqremoteapi_client import RemoteAPIClient
+from ultralytics import YOLO
+import numpy as np
+import cv2
+import time
+
+# CONFIG
+CAMERA_SENSOR_NAME = '/cameraTo3dPosition/sensor' # check scene hierarchy
+YOLO_MODEL = 'yolov8n.pt'
+
+# CONNECTION
+def connect_to_sim():
+    print("Connecting to CoppeliaSim...")
+    client = RemoteAPIClient()  # default localhost:23000
+    sim = client.getObject('sim')
+    print("Connected to CoppeliaSim.")
+    return sim
+
+def get_camera_sensor_handle(sim):
+    try:
+        camera_sensor_handle = sim.getObject(CAMERA_SENSOR_NAME)
+        print(f"Camera sensor found: {CAMERA_SENSOR_NAME}")
+        return camera_sensor_handle
+    except Exception as e:
+        print(f"[ERROR] Cannot find camera sensor '{CAMERA_SENSOR_NAME}'.")
+        raise e
+
+## MAIN FUNCTION
+def main():
+    # Connect to simulator
+    sim = connect_to_sim()
+    camera_sensor = get_camera_sensor_handle(sim)
+
+    # Load YOLOv8 model
+    print("Loading YOLOv8 model...")
+    model = YOLO(YOLO_MODEL)
+    print("YOLOv8 loaded.")
+    print("Detection already started... Pls run CoppeliaSim.")
+    print("Press 'q' to quit.")
+    while True:
+        # Get image from camera sensor
+        img_data = sim.getVisionSensorCharImage(camera_sensor)
+
+        # Handle different return structures
+        if len(img_data) == 3:
+            img, resX, resY = img_data
+        elif len(img_data) == 2:
+            img, resolution = img_data
+            resX, resY = resolution
+        else:
+            print("[ERROR] Unexpected data from camera sensor:", img_data)
+            continue
+
+        # Convert raw bytes to OpenCV image
+        img = np.frombuffer(img, dtype=np.uint8).reshape(resY, resX, 3)
+        img = cv2.flip(img, 0)
+        img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+        # Run YOLO detection
+        results = model.predict(source=img_rgb, verbose=False)
+
+        # Draw results
+        annotated = results[0].plot()  # YOLO built-in annotated image
+        
+        # Resize and display in OpenCV window
+        resized_frame = cv2.resize(annotated, (300, 200))
+        cv2.imshow("YOLOv8 + Color Detection (CoppeliaSim)", resized_frame)
+
+        # Quit with 'q'
+        if cv2.waitKey(1) & 0xFF == ord('q'):
+            break
+
+    cv2.destroyAllWindows()
+    print("q pressed. Detection stopped.")
+
+if __name__ == "__main__":
+    main()
+    
